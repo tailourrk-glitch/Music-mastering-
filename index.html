@@ -1,0 +1,393 @@
+
+
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Gitashrihari Bhajan Studio</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{margin:0;background:#151323;color:white;font-family:Arial;padding:20px}
+
+header{text-align:center;color:#e9c77c;padding:18px}
+
+h1{font-size:25px}
+
+p{color:#c8c2d8}
+
+.track{background:#29243b;padding:18px;border-radius:14px;margin:16px 0}
+
+label{display:block;margin:12px 0;color:#e9c77c}
+
+input{max-width:100%}
+
+input[type=range]{width:100%;accent-color:#e9c77c}
+
+button{background:#d6b46b;color:#171323;border:0;padding:13px 18px;border-radius:9px;font-weight:bold;margin:5px}
+
+button:disabled{opacity:.5}
+
+#status{color:#e9c77c;overflow-wrap:anywhere}
+
+</style>
+
+</head>
+
+<body>
+
+<header>
+
+<h1>🎵 Gitashrihari</h1>
+
+<p>Bhajan Mixing & Mastering Studio</p>
+
+</header>
+
+<div class="track">
+
+<h3>🎤 Voice Track</h3>
+
+<input id="voiceFile" type="file" accept="audio/*">
+
+<label>Voice Volume <span id="vv">100%</span></label>
+
+<input id="voiceVol" type="range" min="0" max="100" value="100">
+
+</div>
+
+<div class="track">
+
+<h3>🎹 Music Track</h3>
+
+<input id="musicFile" type="file" accept="audio/*">
+
+<label>Music Volume <span id="mv">70%</span></label>
+
+<input id="musicVol" type="range" min="0" max="100" value="70">
+
+</div>
+
+<div class="track">
+
+<h3>🎚️ Master Controls</h3>
+
+<label>Master Volume <span id="masterValue">100%</span></label>
+
+<input id="masterVol" type="range" min="0" max="100" value="100">
+
+</div>
+
+<div class="track">
+
+<button id="play">▶ Play</button>
+
+<button id="pause">⏸ Pause</button>
+
+<button id="stop">⏹ Stop</button>
+
+<button id="export">⬇ Export WAV</button>
+
+<p id="status">Upload Voice and Music to begin.</p>
+
+</div>
+
+<script>
+
+const files = {
+
+ voice: document.getElementById('voiceFile'),
+
+ music: document.getElementById('musicFile')
+
+};
+
+const tracks = {};
+
+let context;
+
+let master;
+
+let playing = false;
+
+let startTime = 0;
+
+let offset = 0;
+
+function setup(){
+
+ if(!context){
+
+  context = new AudioContext();
+
+  master = context.createGain();
+
+  master.connect(context.destination);
+
+ }
+
+ return context;
+
+}
+
+function loadTrack(name,file){
+
+ const c=setup();
+
+ const reader=new FileReader();
+
+ reader.onload=async()=>{
+
+  try{
+
+   tracks[name]=await c.decodeAudioData(reader.result);
+
+   document.getElementById('status').textContent=name+' loaded successfully';
+
+  }catch(e){
+
+   document.getElementById('status').textContent='Could not read audio file';
+
+  }
+
+ };
+
+ reader.readAsArrayBuffer(file);
+
+}
+
+files.voice.onchange=e=>{
+
+ if(e.target.files[0])loadTrack('voice',e.target.files[0]);
+
+};
+
+files.music.onchange=e=>{
+
+ if(e.target.files[0])loadTrack('music',e.target.files[0]);
+
+};
+
+function value(id){
+
+ return Number(document.getElementById(id).value)/100;
+
+}
+
+function update(){
+
+ document.getElementById('vv').textContent=document.getElementById('voiceVol').value+'%';
+
+ document.getElementById('mv').textContent=document.getElementById('musicVol').value+'%';
+
+ document.getElementById('masterValue').textContent=document.getElementById('masterVol').value+'%';
+
+}
+
+['voiceVol','musicVol','masterVol'].forEach(id=>{
+
+ document.getElementById(id).oninput=update;
+
+});
+
+function play(){
+
+ if(playing)return;
+
+ if(!tracks.voice&&!tracks.music){
+
+  document.getElementById('status').textContent='Upload audio first';
+
+  return;
+
+ }
+
+ const c=setup();
+
+ c.resume();
+
+ master.gain.value=value('masterVol');
+
+ Object.keys(tracks).forEach(name=>{
+
+  const source=c.createBufferSource();
+
+  const gain=c.createGain();
+
+  source.buffer=tracks[name];
+
+  gain.gain.value=value(name==='voice'?'voiceVol':'musicVol');
+
+  source.connect(gain);
+
+  gain.connect(master);
+
+  source.start(0,offset);
+
+  source.onended=()=>{};
+
+  (window.sources ||= []).push(source);
+
+ });
+
+ startTime=c.currentTime;
+
+ playing=true;
+
+ document.getElementById('status').textContent='Playing your Bhajan';
+
+}
+
+function pause(){
+
+ if(!playing)return;
+
+ offset+=context.currentTime-startTime;
+
+ (window.sources||[]).forEach(s=>{try{s.stop()}catch(e){}});
+
+ window.sources=[];
+
+ playing=false;
+
+}
+
+function stop(){
+
+ pause();
+
+ offset=0;
+
+ document.getElementById('status').textContent='Stopped';
+
+}
+
+document.getElementById('play').onclick=play;
+
+document.getElementById('pause').onclick=pause;
+
+document.getElementById('stop').onclick=stop;
+
+function wavBlob(buffer){
+
+ const channels=buffer.numberOfChannels;
+
+ const length=buffer.length*channels*2+44;
+
+ const ab=new ArrayBuffer(length);
+
+ const view=new DataView(ab);
+
+ let pos=0;
+
+ function str(s){for(let i=0;i<s.length;i++)view.setUint8(pos++,s.charCodeAt(i))}
+
+ function u32(v){view.setUint32(pos,v,true);pos+=4}
+
+ function u16(v){view.setUint16(pos,v,true);pos+=2}
+
+ str('RIFF');u32(length-8);str('WAVE');str('fmt ');
+
+ u32(16);u16(1);u16(channels);
+
+ u32(buffer.sampleRate);
+
+ u32(buffer.sampleRate*channels*2);
+
+ u16(channels*2);u16(16);
+
+ str('data');u32(length-44);
+
+ for(let i=0;i<buffer.length;i++){
+
+  for(let ch=0;ch<channels;ch++){
+
+   let x=Math.max(-1,Math.min(1,buffer.getChannelData(ch)[i]));
+
+   view.setInt16(pos,x<0?x*32768:x*32767,true);
+
+   pos+=2;
+
+  }
+
+ }
+
+ return new Blob([ab],{type:'audio/wav'});
+
+}
+
+document.getElementById('export').onclick=async()=>{
+
+ if(!tracks.voice&&!tracks.music){
+
+  document.getElementById('status').textContent='Upload audio first';
+
+  return;
+
+ }
+
+ try{
+
+  const rate=44100;
+
+  const duration=Math.max(...Object.values(tracks).map(b=>b.duration));
+
+  const offline=new OfflineAudioContext(2,Math.ceil(duration*rate),rate);
+
+  Object.keys(tracks).forEach(name=>{
+
+   const source=offline.createBufferSource();
+
+   const gain=offline.createGain();
+
+   source.buffer=tracks[name];
+
+   gain.gain.value=value(name==='voice'?'voiceVol':'musicVol');
+
+   source.connect(gain);
+
+   gain.connect(offline.destination);
+
+   source.start(0);
+
+  });
+
+  const rendered=await offline.startRendering();
+
+  const blob=wavBlob(rendered);
+
+  const url=URL.createObjectURL(blob);
+
+  const a=document.createElement('a');
+
+  a.href=url;
+
+  a.download='Gitashrihari-Bhajan.wav';
+
+  a.click();
+
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+
+  document.getElementById('status').textContent='WAV Export complete!';
+
+ }catch(e){
+
+  document.getElementById('status').textContent='Export failed. Try smaller audio files.';
+
+ }
+
+};
+
+</script>
+
+</body>
+
+</html>
